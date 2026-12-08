@@ -73,5 +73,19 @@ const Push = (() => {
     state.busy = false;
   }
   function schedule(ms) { if (!configured()) return; clearTimeout(timer); timer = setTimeout(upload, ms || 4000); }
-  return { dev, cfg, configured, supported, standalone, isIOS, test, enable, disable, sendTest, status, upload, schedule, state, enabledHere: () => dev().on && supported() && Notification.permission === 'granted' };
+  /* Einmal am Tag prüfen, ob die Push-Anmeldung noch stimmt (iOS kann sie erneuern) und dem Worker melden */
+  async function refresh() {
+    const d = dev();
+    if (!d.on || !configured() || !supported() || Notification.permission !== 'granted') return;
+    if (d.checked && Date.now() - d.checked < 20 * 3600000) return;
+    try {
+      const { publicKey } = await call('GET', '/vapid');
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) });
+      await call('POST', '/subscribe', { id: d.id, name: devName(), sub: sub.toJSON() });
+      d.checked = Date.now(); save(d);
+    } catch (e) { /* offline – nächstes Mal */ }
+  }
+  return { refresh, dev, cfg, configured, supported, standalone, isIOS, test, enable, disable, sendTest, status, upload, schedule, state, enabledHere: () => dev().on && supported() && Notification.permission === 'granted' };
 })();

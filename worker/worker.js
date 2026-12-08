@@ -164,5 +164,3 @@ export default {
   },
   async scheduled(event, env, ctx) { ctx.waitUntil(tick(env)); }
 };
-
-export { encryptPayload, vapidHeader };   /* für Tests */

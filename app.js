@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const ic = n => Icons.svg(n);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'Rhythmo v1';
+const VERSION = 'Rhythmo v2';
 
 const UI = { tab: 'today', ws: null, notices: [], ed: null, lastTab: null };
 try { const v = localStorage.getItem('rh.ui.tab'); if (v) UI.tab = v; } catch (e) { /* privat */ }
@@ -120,6 +120,7 @@ function syncUi() {
 
 /* ---------- Bausteine ---------- */
 const sw = (a, cls) => '<span class="sw c-' + (a ? a.color : 'gray') + (cls ? ' ' + cls : '') + '">' + ic(a ? a.icon : 'heart') + '</span>';
+const ringPrev = {};
 function ringsSvg(list, size) {
   size = size || 148;
   const n = list.length, stroke = n > 3 ? 11 : 14, gap = n > 3 ? 2.5 : 3.5;
@@ -129,16 +130,16 @@ function ringsSvg(list, size) {
     if (rad < 8) return;
     const C = 2 * Math.PI * rad, pct = Math.max(0, Math.min(1, r.pct));
     h += '<g class="c-' + r.color + '"><circle class="bg" cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + rad + '" stroke-width="' + stroke + '"/>' +
-      '<circle class="fg' + (pct >= 1 ? ' full' : '') + '" cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + rad + '" stroke-width="' + stroke + '" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + C.toFixed(1) + '" data-off="' + (C * (1 - pct)).toFixed(1) + '"' + (pct <= 0 ? ' style="opacity:0"' : '') + '/></g>';
+      '<circle class="fg' + (pct >= 1 ? ' full' : '') + '" cx="' + size / 2 + '" cy="' + size / 2 + '" r="' + rad + '" stroke-width="' + stroke + '" stroke-dasharray="' + C.toFixed(1) + '" stroke-dashoffset="' + (ringPrev[r.key] != null ? ringPrev[r.key] : C).toFixed(1) + '" data-key="' + r.key + '" data-off="' + (C * (1 - pct)).toFixed(1) + '"' + (pct <= 0 ? ' style="opacity:0"' : '') + '/></g>';
   });
   return h + '</svg>';
 }
 function animateRings(root) {
   const els = (root || document).querySelectorAll('.fg[data-off]');
-  requestAnimationFrame(() => requestAnimationFrame(() => els.forEach(e => { e.style.strokeDashoffset = e.dataset.off; })));
+  requestAnimationFrame(() => requestAnimationFrame(() => els.forEach(e => { e.style.strokeDashoffset = e.dataset.off; if (e.dataset.key) ringPrev[e.dataset.key] = +e.dataset.off; })));
 }
 function ringsCard(ws) {
-  const list = acts().slice(0, 4).map(a => { const p = weekProgress(a, ws); return { a, p, pct: p.pct, color: a.color }; });
+  const list = acts().slice(0, 4).map(a => { const p = weekProgress(a, ws); return { a, p, pct: p.pct, color: a.color, key: a.id + ws }; });
   if (!list.length) return '';
   const total = logsInWeek(ws).reduce((s, l) => s + (l.min || 0), 0);
   let h = '<div class="card rings-card"><div class="rings">' + ringsSvg(list) + '<div class="mid"><div><b>' + total + '</b><small>Min.</small></div></div></div><div class="legend">';
@@ -153,14 +154,15 @@ function ringsCard(ws) {
 }
 
 /* ---------- Heute ---------- */
-function slotWx(a, d) {
+function slotWx(a, d, min) {
   if (!a.outdoor) return '';
   const w = wxDay(d);
   if (!w) return '';
   let t = '<span class="wxs">' + ic(wxIcon(w.code)) + esc(wxText(w)) + '</span>';
-  const bw = bestWindow(d, Math.min(3, Math.max(1, Math.ceil(30 / 60))));
-  if (bw && bw.dry) t += ' · am besten ' + bw.h + '–' + (bw.h + 2) + ' Uhr';
-  else if (bw && w.pp >= 40) t += ' · trockenstes Fenster ' + bw.h + '–' + (bw.h + 2) + ' Uhr';
+  const len = Math.min(3, Math.max(1, Math.ceil((min || 60) / 60)));
+  const bw = bestWindow(d, len);
+  if (bw && bw.dry) t += ' · am besten ' + bw.h + '–' + (bw.h + len) + ' Uhr';
+  else if (bw && w.pp >= 40) t += ' · trockenstes Fenster ' + bw.h + '–' + (bw.h + len) + ' Uhr';
   return t;
 }
 function todayHtml() {
@@ -179,13 +181,14 @@ function todayHtml() {
   const slots = plan ? plan.slots.filter(s => s.date === t) : [];
   const linked = new Set(slots.map(s => s.done).filter(Boolean));
   const extra = logsOn(t).filter(l => !linked.has(l.id) && actById(l.act) && actById(l.act).freq !== 'daily');
-  h += '<h2>Heute</h2><div class="list">';
+  const allDone = (daily.length || slots.length) && daily.every(a => doneToday(a)) && slots.every(x => x.done);
+  h += '<h2>Heute' + (allDone ? '<small class="badge ok">' + ic('check') + 'Alles erledigt</small>' : '') + '</h2><div class="list">';
   daily.forEach(a => {
     const done = doneToday(a), st = streak(a), r = actRoutines(a)[0];
     const sub = [a.min + ' Min.'];
     if (st >= 1) sub.push('<span class="streak">' + ic('flame') + st + (st === 1 ? ' Tag' : ' Tage') + '</span>');
     if (a.anchor) sub.push(esc(a.anchor));
-    if (r && !r.steps.length) sub.push('Übungen noch nicht eingetragen');
+    if (r && !r.steps.length && !done) sub.push('Übungen noch nicht eingetragen');
     h += '<div class="task c-' + a.color + (done ? ' done' : '') + '">' + sw(a) + '<span class="grow"><b>' + esc(a.name) + '</b><small>' + sub.join(' · ') + '</small></span><span class="acts">' +
       (r && !done ? '<button class="play press" data-act="' + (r.steps.length ? 'start' : 'editrt') + '" data-v="' + r.id + '" aria-label="Starten">' + ic(r.steps.length ? 'play' : 'pencil') + '</button>' : '') +
       '<button class="chk' + (done ? ' on' : '') + '" data-act="daily" data-v="' + a.id + '" aria-label="' + (done ? 'Als offen markieren' : 'Erledigt') + '">' + ic(done ? 'checkCircle' : 'circle') + '</button></span></div>';
@@ -194,7 +197,7 @@ function todayHtml() {
     const a = actById(s.act); if (!a) return;
     const done = !!s.done, r = a.routines ? nextRoutine(a) : null;
     const sub = [s.min + ' Min.'];
-    const wx = slotWx(a, t); if (wx && !done) sub.push(wx);
+    const wx = slotWx(a, t, s.min); if (wx && !done) sub.push(wx);
     if (r && !done) sub.push(esc(r.name));
     if (s.was && !done) sub.push('verschoben vom ' + DAYS[dow(s.was)]);
     h += '<div class="task c-' + a.color + (done ? ' done' : '') + '">' + sw(a) + '<button class="grow" style="text-align:left" data-act="slot" data-v="' + s.id + '" data-w="' + ws + '"><b>' + esc(a.name) + '</b><small>' + sub.join(' · ') + '</small></button><span class="acts">' +
@@ -245,6 +248,8 @@ function weekHtml() {
   h += '<div class="wk-sum">' + pills.join('') + '</div>';
   /* Tage */
   const daily = acts().filter(a => a.freq === 'daily');
+  const firstLog = {};
+  logs().forEach(l => { if (!firstLog[l.act] || l.date < firstLog[l.act]) firstLog[l.act] = l.date; });
   h += '<div class="list week-grid">';
   weekDates(ws).forEach(d => {
     const lv = level(plan, d), L = LEVELS[lv], isPast = d < t;
@@ -257,7 +262,7 @@ function weekHtml() {
       body += '<button class="slot c-' + a.color + (s.done ? ' done' : '') + (s.was && !s.done ? ' moved' : '') + '" data-act="slot" data-v="' + s.id + '" data-w="' + ws + '">' + ic(s.done ? 'check' : a.icon) + esc(a.name) + ' ' + s.min + '</button>';
     });
     extra.forEach(l => { const a = actById(l.act); body += '<button class="slot extra c-' + a.color + '" data-act="logsheet" data-v="' + l.id + '">' + ic('check') + esc(a.name) + ' ' + l.min + '</button>'; });
-    if (d <= t) daily.forEach(a => { const ok = doneToday(a, d); if (ok || d < t) body += '<span class="slot habit c-' + a.color + (ok ? ' done' : ' miss') + '">' + ic(ok ? 'check' : a.icon) + esc(a.name.split(/\s/)[0]) + '</span>'; });
+    if (d <= t) daily.forEach(a => { const ok = doneToday(a, d); if (ok || (d < t && d >= (firstLog[a.id] || t))) body += '<span class="slot habit c-' + a.color + (ok ? ' done' : ' miss') + '">' + ic(ok ? 'check' : a.icon) + esc(a.name.split(/\s/)[0]) + '</span>'; });
     if (!body) body = '<span class="dempty">' + (lv === 'nie' ? 'frei' : isPast ? '–' : 'Ruhetag') + '</span>';
     if (!isPast && !slots.length) body += '<button class="ibtn neutral" data-act="addslot" data-v="' + d + '" data-w="' + ws + '" aria-label="Einheit hinzufügen">' + ic('plus') + '</button>';
     const w = wxDay(d);
@@ -360,8 +365,9 @@ function meHtml() {
       '<div class="lrow"><span class="grow">Repo<small>' + esc(c.repo) + ' · ' + esc(c.file) + '</small></span><span class="badge ok">' + ic('check') + 'Verbunden</span></div>' +
       '<div class="lrow"><span class="grow">Status<small id="syStatus"></small></span></div>' +
       '<button class="lrow act" data-act="syncnow">' + ic('sync') + '<span class="grow">Jetzt synchronisieren</span></button>' +
+      '<button class="lrow act" data-act="backups">' + ic('today') + '<span class="grow">Frühere Stände</span>' + ic('chevRight') + '</button>' +
       '<button class="lrow act danger" data-act="syncoff">' + ic('xmark') + '<span class="grow">Verbindung trennen</span></button></div>' +
-      '<p class="note">Alles wird automatisch in deinem privaten Repo gespeichert, jede Änderung ist dort ein Commit.</p>';
+      '<p class="note">Alles wird automatisch in deinem privaten Repo gespeichert. Jede Änderung ist dort ein Commit, du kannst also jeden früheren Stand zurückholen.</p>';
   } else {
     h += '<div class="card form">' +
       '<label class="field-label" for="syRepo">Privates Repo</label><input id="syRepo" type="text" placeholder="name/rhythmo-daten" autocapitalize="off" autocorrect="off" spellcheck="false" value="' + esc(c.repo) + '">' +
@@ -393,8 +399,10 @@ function statsHtml() {
   acts().forEach(a => {
     if (a.freq === 'daily') cells.push('<div class="stat c-' + a.color + '">' + ic('flame') + '<b>' + streak(a) + '</b><small>Tage in Folge ' + esc(a.name) + ' (Rekord ' + bestStreak(a) + ')</small></div>');
     else {
-      let n = 0; weeks.slice(0, 7).forEach(ws => { if (weekProgress(a, ws).done >= a.weekMin) n++; });
-      cells.push('<div class="stat c-' + a.color + '">' + ic(a.icon) + '<b>' + n + '/7</b><small>Wochen Ziel erreicht: ' + esc(a.name) + '</small></div>');
+      const first = logs().filter(l => l.act === a.id).map(l => l.date).sort()[0];
+      const past = first ? weeks.slice(0, 7).filter(ws => ws >= weekOf(first)) : [];
+      let n = 0; past.forEach(ws => { if (weekProgress(a, ws).done >= a.weekMin) n++; });
+      cells.push('<div class="stat c-' + a.color + '">' + ic(a.icon) + '<b>' + (past.length ? n + '/' + past.length : '–') + '</b><small>Wochen Ziel erreicht: ' + esc(a.name) + '</small></div>');
     }
   });
   return h + '<div class="stats">' + cells.join('') + '</div>';
@@ -471,7 +479,7 @@ function slotSheet(ws, sid) {
       '<div class="sheet-acts"><button class="btn" data-act="slotdone" data-v="' + s.id + '" data-w="' + ws + '">' + ic('undo') + 'Als offen markieren</button></div>';
     openSheet(h); return;
   }
-  if (a.outdoor && wxDay(s.date)) h += '<div class="card tip">' + ic(wxIcon(wxDay(s.date).code)) + '<span>' + slotWx(a, s.date) + '</span></div>';
+  if (a.outdoor && wxDay(s.date)) h += '<div class="card tip">' + ic(wxIcon(wxDay(s.date).code)) + '<span>' + slotWx(a, s.date, s.min) + '</span></div>';
   const best = bestDays(plan, s, null), bestD = best.length ? best[0].d : null;
   h += '<div class="field-label">Tag' + (bestD && bestD !== s.date ? ' <small>· umrandet: bester Tag laut Plan</small>' : '') + '</div><div class="daypick">' + weekDates(ws).map(d => {
     const lv = level(plan, d), dis = d < t || lv === 'nie';
@@ -497,7 +505,7 @@ function fixConflicts(plan) {
   const t = todayStr(), moved = [];
   plan.slots.filter(s => !s.done && s.date >= t && (level(plan, s.date) === 'nie' || (level(plan, s.date) === 'knapp' && s.min > 30))).forEach(s => {
     const opts = bestDays(plan, s, s.date).filter(x => x.c < 40);
-    if (opts.length) { const from = s.date; s.date = opts[0].d; moved.push(actById(s.act).name + ' → ' + DAYS[dow(s.date)]); if (!s.was) s.was = from; }
+    if (opts.length) { const from = s.date; s.date = opts[0].d; moved.push((actById(s.act) ? actById(s.act).name : 'Einheit') + ' → ' + DAYS[dow(s.date)]); if (!s.was) s.was = from; }
   });
   return moved;
 }
@@ -658,6 +666,16 @@ function pushSheet(msg) {
     .catch(e => { const el = $('#pushStatus'); if (el) el.textContent = 'Fehler: ' + e.message; });
 }
 
+/* ---------- Frühere Stände (wie in Kochkompass, Chronika, Lingora) ---------- */
+function openBackups() {
+  openSheet(closeBtn() + '<h2 class="stitle">Frühere Stände</h2><p class="note">Lade …</p>');
+  Sync.backups().then(list => {
+    updateSheet(closeBtn() + '<h2 class="stitle">Frühere Stände</h2>' +
+      '<p class="note">Ein Stand ersetzt alle Einträge durch die aus der Sicherung. Auch das wird wieder gespeichert, du kannst es also rückgängig machen.</p>' +
+      '<div class="list">' + list.map((x, i) => '<button class="lrow act" data-act="restore" data-v="' + x.sha + '"><span class="grow">' + new Date(x.date).toLocaleString('de-DE', { dateStyle: 'full', timeStyle: 'short' }) + (i === 0 ? '<small>aktueller Stand</small>' : '') + '</span>' + ic('chevRight') + '</button>').join('') + '</div>');
+  }).catch(e => { updateSheet(closeBtn() + '<h2 class="stitle">Frühere Stände</h2><p class="note">Fehler: ' + esc(e.message) + '</p>'); });
+}
+
 /* ---------- Willkommen ---------- */
 function welcomeSheet() {
   const h = closeBtn() + '<h2 class="stitle">Willkommen bei Rhythmo</h2>' +
@@ -673,7 +691,7 @@ function welcomeSheet() {
 document.addEventListener('click', e => {
   const tabBtn = e.target.closest('[data-tab]');
   if (tabBtn) { go(tabBtn.dataset.tab); return; }
-  if (e.target.classList.contains('backdrop')) { closeSheet(); return; }
+  if (e.target.classList.contains('backdrop')) { if (UI.ed && (UI.ed.kind === 'act' || UI.ed.kind === 'rt')) return; closeSheet(); return; }
   const el = e.target.closest('[data-act]');
   if (!el) return;
   const act = el.dataset.act, v = el.dataset.v, wsv = el.dataset.w;
@@ -842,6 +860,14 @@ document.addEventListener('click', e => {
       }).catch(err => { el.disabled = false; toast(err.message); });
       break;
     }
+    case 'backups': openBackups(); break;
+    case 'restore':
+      Sync.loadAt(v).then(b => {
+        const n = Object.values(b.items || {}).filter(x => x.t === 'log').length;
+        if (!confirm('Diesen Stand übernehmen? Er enthält ' + n + ' Einträge. Deine aktuellen Daten werden ersetzt.')) return;
+        return Sync.restore(v).then(() => { closeSheet(); runReconcile(); render(true); Push.schedule(); toast('Früherer Stand wiederhergestellt'); });
+      }).catch(err => toast(err.message));
+      break;
     case 'syncoff': if (confirm('Verbindung trennen? Die Daten auf diesem Gerät bleiben erhalten.')) { Sync.setCfg(Object.assign(Sync.cfg(), { repo: '', token: '' })); syncUi(); render(true); } break;
     case 'export': {
       const blob = new Blob([JSON.stringify({ format: 'rhythmo-sync', v: 1, saved: Date.now(), items: S.items, tomb: S.tomb, meta: Object.assign({}, S.meta, { push: { url: S.meta.push.url, token: '' } }) }, null, 1)], { type: 'application/json' });
@@ -933,6 +959,7 @@ route(location.hash);
 if (Sync.enabled()) Sync.now(false);
 loadWeather(false).then(w => { if (w) { render(true); } }).catch(() => { /* offline */ });
 Push.schedule(2500);
+Push.refresh();
 let lastDay = todayStr();
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;

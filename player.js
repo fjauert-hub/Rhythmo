@@ -54,6 +54,8 @@ const Player = (() => {
       const top = parseInt(String(stepInfo(st).reps).split(/[–-]/).pop(), 10);
       P.reps[si] = isNaN(top) ? 10 : top;
     });
+    /* Ton auf iOS nur nach einem Tippen erlaubt: hier (aus dem Start-Tippen heraus) freischalten */
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) { audio = null; }
     const box = el();
     box.className = a ? 'c-' + a.color : '';
     box.hidden = false;
@@ -208,6 +210,8 @@ const Player = (() => {
       case 'discard': if (confirm('Training verwerfen?')) close(); break;
     }
   });
+  /* Bildschirmsperre verhindern: iOS gibt die Sperre beim Wechsel in den Hintergrund frei */
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && P && !el().hidden) { wake(true); update(); } });
   document.addEventListener('keydown', e => {
     if (!P || el().hidden) return;
     if (e.key === 'Escape') { e.preventDefault(); const q = el().querySelector('[data-pl=quit]'); if (q) q.click(); }
