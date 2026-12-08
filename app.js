@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const ic = n => Icons.svg(n);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'Rhythmo v3';
+const VERSION = 'Rhythmo v4';
 
 const UI = { tab: 'today', ws: null, notices: [], ed: null, lastTab: null };
 try { const v = localStorage.getItem('rh.ui.tab'); if (v) UI.tab = v; } catch (e) { /* privat */ }
@@ -987,4 +987,23 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
   const check = () => navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { /* offline */ });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
   setInterval(check, 30 * 60 * 1000);
+})();
+
+/* Kein Zoom per Doppeltipp (iOS): touch-action allein greift nicht überall. Beim zweiten schnellen Tippen
+   wird das Standardverhalten (Zoom) unterdrückt und der Klick selbst ausgelöst, damit schnelles Tippen weiter funktioniert. */
+(function noDoubleTapZoom() {
+  let start = null, last = 0;
+  document.addEventListener('touchstart', e => {
+    start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: e.timeStamp } : null;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    const t = e.changedTouches[0];
+    if (!start || e.touches.length || !t || Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10 || e.timeStamp - start.t > 400) { start = null; return; }
+    start = null;
+    const quick = e.timeStamp - last < 350;
+    last = e.timeStamp;
+    if (!quick || !e.cancelable || e.target.closest('input, textarea, select, [contenteditable], .leaflet-container')) return;
+    e.preventDefault();
+    e.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window, clientX: t.clientX, clientY: t.clientY, screenX: t.screenX, screenY: t.screenY }));
+  }, { passive: false });
 })();
