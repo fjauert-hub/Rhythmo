@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const ic = n => Icons.svg(n);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'Rhythmo v2';
+const VERSION = 'Rhythmo v3';
 
 const UI = { tab: 'today', ws: null, notices: [], ed: null, lastTab: null };
 try { const v = localStorage.getItem('rh.ui.tab'); if (v) UI.tab = v; } catch (e) { /* privat */ }
