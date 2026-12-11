@@ -48,13 +48,31 @@ function del(id) { delete S.items[id]; S.tomb[id] = Date.now(); }
 function setMeta(patch) { Object.assign(S.meta, patch, { m: Date.now() }); }
 
 const all = t => Object.values(S.items).filter(x => x.t === t);
-const acts = (incl) => all('act').filter(a => incl || a.active !== false).sort((a, b) => (a.order || 0) - (b.order || 0));
+/* acts(): aktive Aktivitäten, für die Woche ws mit einer laufenden Phase verrechnet; acts(true): alle, unverändert (zum Bearbeiten) */
+const acts = (incl, ws) => { const l = all('act').filter(a => incl || a.active !== false).sort((a, b) => (a.order || 0) - (b.order || 0)); return incl ? l : inPhase(l, ws); };
 const actById = id => S.items[id];
 const routine = id => S.items[id];
 const logs = () => all('log');
 const logsOn = d => logs().filter(l => l.date === d);
 const logsInWeek = ws => { const e = addDays(ws, 7); return logs().filter(l => l.date >= ws && l.date < e); };
 const planOf = ws => S.items['p_' + ws] || null;
+
+/* ---------- Zeitweise anderes Pensum ----------
+   S.meta.phase = { until: 'YYYY-MM-DD' (Sonntag der letzten Woche) oder null (bis zum Beenden), goals: { actId: { weekMin, sessions } } }
+   Solange die Phase läuft, gelten nur die dort gewählten Wochenziele mit eigenem Umfang; alle anderen Wochenziele ruhen.
+   Keine Auswahl = Sportpause. Tägliche Gewohnheiten bleiben unberührt. Aktivitäten mit phaseOnly gelten nur in einer Phase. Danach gilt automatisch wieder das normale Pensum. */
+function phaseAt(ws) {
+  const p = S.meta.phase;
+  if (!p || !p.goals) return null;
+  return p.until && (ws || weekOf(todayStr())) > p.until ? null : p;
+}
+function inPhase(list, ws) {
+  const p = phaseAt(ws);
+  if (!p) return list.filter(a => !a.phaseOnly);   /* nur fürs zeitweise Pensum angelegt: ruht sonst */
+  return list.filter(a => a.freq !== 'weekly' || p.goals[a.id]).map(a => a.freq === 'weekly' ? Object.assign({}, a, p.goals[a.id]) : a);
+}
+/* Aktivität mit dem Umfang, der in Woche ws gilt (null, wenn sie dort ruht) */
+const actIn = (id, ws) => { const a = actById(id); return a ? inPhase([a], ws)[0] || null : null; };
 
 /* ---------- Fortschritt ---------- */
 function weekProgress(a, ws) {
@@ -269,7 +287,7 @@ function planCtx(ws, plan, fixed) {
   const levels = {}, wx = {}, idx = {};
   dates.forEach((d, i) => { levels[d] = level(plan, d); const w = wxDay(d); wx[d] = w ? wxScore(w) : null; idx[d] = i; });
   const prefs = {};
-  acts().forEach(a => { prefs[a.id] = dayPrefs(a.id); });
+  acts(false, ws).forEach(a => { prefs[a.id] = dayPrefs(a.id); });
   return { dates, levels, wx, idx, prefs, today, hour: new Date().getHours(), fixed: fixed || [] };
 }
 
@@ -282,7 +300,7 @@ function suggestWeek(ws, keepPlan) {
   const plan = { t: 'plan', id: 'p_' + ws, week: ws, avail: Object.assign({}, old && old.avail || {}), slots: kept.map(s => Object.assign({}, s)),
     confirmed: false, notes: [] };
   const sessions = [];
-  acts().filter(a => a.freq === 'weekly').forEach(a => { needed(a, ws, from, plan).forEach(s => sessions.push(s)); });
+  acts(false, ws).filter(a => a.freq === 'weekly').forEach(a => { needed(a, ws, from, plan).forEach(s => sessions.push(s)); });
   const dates = weekDates(ws).filter(d => d >= from);
   const fixed = plan.slots.filter(s => s.date >= from && !s.done);
   const ctx = planCtx(ws, plan, fixed);
@@ -337,7 +355,7 @@ function reconcile(ws) {
     changed = true;
   });
   /* 3. Ziel schon erreicht oder übertroffen: übrige offene Einheiten dieser Aktivität kürzen/entfernen */
-  acts().filter(a => a.freq === 'weekly').forEach(a => {
+  acts(false, ws).filter(a => a.freq === 'weekly').forEach(a => {
     let rest = Math.max(0, (a.weekMin || 0) - weekProgress(a, ws).min);
     plan.slots.filter(s => s.act === a.id && !s.done && s.date >= today).sort((x, y) => x.date < y.date ? -1 : 1).forEach(s => {
       if (rest < 10) { plan.slots = plan.slots.filter(x => x !== s); changed = true; return; }
@@ -345,9 +363,9 @@ function reconcile(ws) {
       rest -= s.min;
     });
   });
-  /* 4. Einheiten von inaktiven/gelöschten Aktivitäten entfernen */
-  const before = plan.slots.length;
-  plan.slots = plan.slots.filter(s => s.done || (actById(s.act) && actById(s.act).active !== false));
+  /* 4. Einheiten von inaktiven, gelöschten oder in einer Phase ruhenden Aktivitäten entfernen */
+  const before = plan.slots.length, live = new Set(acts(false, ws).map(a => a.id));
+  plan.slots = plan.slots.filter(s => s.done || live.has(s.act));
   if (plan.slots.length !== before) changed = true;
   if (changed) { plan.slots.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0); put(plan); }
   return msgs;

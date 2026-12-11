@@ -7,6 +7,7 @@ Läuft als Web-App (PWA) auf iPhone, iPad und Mac, auch offline. Kein Build-Schr
 ## Funktionen
 
 - **Wochenziele** (z. B. 60 Min. Radfahren in 2 Einheiten, 60 Min. Krafttraining) und **tägliche Gewohnheiten** (z. B. 10 Min. Rückenübungen) – alles frei änderbar, pausierbar, erweiterbar
+- **Zeitweise anderes Pensum**: für ein paar Wochen (oder bis zum Beenden) nur bestimmte Sportarten mit eigenem Umfang, z. B. 1× pro Woche Schwimmen statt Rad und Kraft. Die übrigen Wochenziele ruhen, tägliche Gewohnheiten laufen weiter, danach gilt automatisch wieder das normale Pensum
 - **Wochenvorschlag** (Sonntag oder auf Knopfdruck): verteilt die Einheiten auf freie Tage – mit Abstand zwischen Krafteinheiten, Wetter für Draußen-Aktivitäten (Open-Meteo), deinen bewährten Wochentagen und Puffer für Ausfälle
 - **Feste Tage** je Wochentag: *Zeit*, *nur kurz* (bis 30 Min.) oder *geht nie* – für einzelne Wochen direkt in der Wochenansicht änderbar
 - **Automatische Neuverteilung**: Verpasste Einheiten wandern auf den besten freien Tag, erledigte Ziele kürzen die restliche Planung, „Heute nicht“ verschiebt mit einem Tipp

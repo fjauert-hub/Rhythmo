@@ -151,6 +151,17 @@ h2 small, .sec-h small { font-weight: 500; margin-left: auto; text-transform: no
 .lrow.act > .ic:first-child { font-size: 20px; width: 28px; }
 .lrow.act.danger { color: var(--red); }
 .lrow.more { justify-content: center; }
+/* Zeitweise anderes Pensum */
+.irow small.w { white-space: normal; }
+.pick { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2px solid var(--label3); display: grid; place-items: center; color: #fff; font-size: 14px; }
+.pick.on { background: var(--tint); border-color: var(--tint); }
+.pick .ic { stroke-width: 3; }
+.lrow.sub { padding-left: 56px; min-height: 44px; }
+.lrow.sub b { font-weight: 400; font-size: 15px; }
+.phase-note { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: color-mix(in srgb, var(--purple) 12%, var(--bg2)); }
+.phase-note > .ic:first-child { font-size: 22px; color: var(--purple); }
+.phase-note .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.phase-note .grow small { color: var(--label2); font-size: 13px; }
 .sw { width: 30px; height: 30px; border-radius: 9px; flex: none; display: grid; place-items: center; background: var(--c); color: #fff; font-size: 17px; }
 .sw .ic { stroke-width: 2.1; }
 @media (max-width: 420px) { .irow .dates { font-size: 12.5px; max-width: 38%; white-space: normal; } }

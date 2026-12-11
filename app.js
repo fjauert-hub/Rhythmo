@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const ic = n => Icons.svg(n);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = 'Rhythmo v4';
+const VERSION = 'Rhythmo v5';
 
 const UI = { tab: 'today', ws: null, notices: [], ed: null, lastTab: null };
 try { const v = localStorage.getItem('rh.ui.tab'); if (v) UI.tab = v; } catch (e) { /* privat */ }
@@ -139,7 +139,7 @@ function animateRings(root) {
   requestAnimationFrame(() => requestAnimationFrame(() => els.forEach(e => { e.style.strokeDashoffset = e.dataset.off; if (e.dataset.key) ringPrev[e.dataset.key] = +e.dataset.off; })));
 }
 function ringsCard(ws) {
-  const list = acts().slice(0, 4).map(a => { const p = weekProgress(a, ws); return { a, p, pct: p.pct, color: a.color, key: a.id + ws }; });
+  const list = acts(false, ws).slice(0, 4).map(a => { const p = weekProgress(a, ws); return { a, p, pct: p.pct, color: a.color, key: a.id + ws }; });
   if (!list.length) return '';
   const total = logsInWeek(ws).reduce((s, l) => s + (l.min || 0), 0);
   let h = '<div class="card rings-card"><div class="rings">' + ringsSvg(list) + '<div class="mid"><div><b>' + total + '</b><small>Min.</small></div></div></div><div class="legend">';
@@ -240,8 +240,10 @@ function weekHtml() {
       '<div class="row gap" style="margin:0 0 12px"><button class="btn primary" style="flex:1" data-act="confirm" data-v="' + ws + '">' + ic('check') + 'Passt so</button><button class="btn" style="flex:1" data-act="replan" data-v="' + ws + '">' + ic('sync') + 'Neu verteilen</button></div>';
   }
   if (plan && plan.notes && plan.notes.length) h += '<p class="note">' + plan.notes.map(esc).join(' ') + '</p>';
+  const ph = phaseAt(ws);
+  if (ph) h += '<button class="card phase-note press" data-act="phase">' + ic('calendar') + '<span class="grow"><b>Anderes Pensum' + (ph.until ? ' bis ' + fmtDay(ph.until) : '') + '</b><small>' + esc(phaseWhat(ph)) + '</small></span>' + ic('chevRight') + '</button>';
   /* Zusammenfassung */
-  const pills = acts().map(a => {
+  const pills = acts(false, ws).map(a => {
     const p = weekProgress(a, ws), ok = p.done >= p.goal && p.goal;
     return '<span class="pill c-' + a.color + (ok ? ' ok' : '') + '">' + ic(a.icon) + (a.freq === 'daily' ? p.done + '/7' : p.done + '/' + p.goal + ' Min.') + '</span>';
   });
@@ -328,12 +330,17 @@ function exSheet(k) {
 
 /* ---------- Ich ---------- */
 function meHtml() {
+  const ph = phaseAt();
   let h = '<h2>Ziele</h2><div class="list">';
   acts(true).forEach(a => {
-    h += '<button class="irow" data-act="editact" data-v="' + a.id + '">' + sw(a) + '<span class="grow"><b>' + esc(a.name) + (a.active === false ? ' <small>(pausiert)</small>' : '') + '</b><small>' + esc(goalTxt(a)) + '</small></span>' + ic('chevRight') + '</button>';
+    const rest = ph && a.active !== false && a.freq === 'weekly' && !ph.goals[a.id], pg = ph && a.freq === 'weekly' && ph.goals[a.id];
+    h += '<button class="irow" data-act="editact" data-v="' + a.id + '">' + sw(a) + '<span class="grow"><b>' + esc(a.name) + (a.active === false ? ' <small>(pausiert)</small>' : rest ? ' <small>(ruht gerade)</small>' : a.phaseOnly && !ph ? ' <small>(nur im anderen Pensum)</small>' : '') + '</b><small class="w">' +
+      (pg ? 'Gerade ' + esc(phaseGoalTxt(pg)) + ' · sonst ' : '') + esc(goalTxt(a)) + '</small></span>' + ic('chevRight') + '</button>';
   });
   h += '<button class="lrow act" data-act="addact">' + ic('plus') + '<span class="grow">Aktivität hinzufügen</span></button></div>';
-  h += '<p class="note">Ziele sind nicht fest eingebaut: Ändere Minuten, Einheiten oder pausiere eine Aktivität jederzeit. Rhythmo passt den Plan der laufenden Woche an.</p>';
+  h += '<div class="list"><button class="irow" data-act="phase"><span class="sw c-purple">' + ic('calendar') + '</span><span class="grow"><b>Zeitweise anderes Pensum</b><small class="w">' +
+    (ph ? esc(phaseWhat(ph)) + ' · ' + (ph.until ? 'bis ' + fmtDay(ph.until) : 'bis du es beendest') : 'z. B. ein paar Wochen nur einmal Sport oder eine andere Sportart') + '</small></span>' + (ph ? '<span class="dot-ok"></span>' : '') + ic('chevRight') + '</button></div>';
+  h += '<p class="note">Tippe auf ein Ziel, um Minuten und Einheiten dauerhaft zu ändern oder es zu pausieren. Für eine begrenzte Zeit (z. B. Urlaub, stressige Wochen) nimm „Zeitweise anderes Pensum“, danach gilt automatisch wieder dein normales Ziel. Rhythmo passt den Plan der laufenden Woche an.</p>';
   h += '<h2>Feste Tage</h2><div class="card"><div class="avail">' + S.meta.avail.map((lv, i) => '<button class="' + LEVELS[lv].cls + '" data-act="avail" data-v="' + i + '"><span>' + DAYS_SHORT[i] + '</span>' + ic(LEVELS[lv].icon) + '</button>').join('') + '</div>' +
     '<p class="note" style="margin:10px 2px 0">Tippe, um zu wechseln: <b style="color:var(--green)">Zeit</b> · <b style="color:var(--orange)">nur kurz</b> (bis 30 Min.) · <b>geht nie</b>. Einzelne Wochen änderst du direkt in der Wochenansicht.</p></div>';
   /* Erinnerungen */
@@ -513,7 +520,7 @@ function fixConflicts(plan) {
 /* Eintragen-Sheet */
 function logSheet(pre) {
   const ed = UI.ed = Object.assign({ kind: 'log', act: (acts()[0] || {}).id, date: todayStr(), min: null }, pre || {});
-  const a = actById(ed.act);
+  const a = actIn(ed.act, weekOf(ed.date)) || actById(ed.act);
   if (ed.min == null) ed.min = a ? (a.freq === 'daily' ? a.min : sessionMin(a)) : 30;
   drawLog(true);
 }
@@ -554,6 +561,7 @@ function drawAct(first) {
       '<div class="lrow"><span class="grow"><b>Draußen</b><small>Wetter bei der Planung beachten</small></span><label class="switch"><input type="checkbox" data-acb="outdoor"' + (a.outdoor ? ' checked' : '') + '><i></i></label></div>' +
       '<div class="lrow"><span class="grow"><b>Zählt als Ausdauer</b><small>für die WHO-Einordnung</small></span><label class="switch"><input type="checkbox" data-acb="cardio"' + (isCardio(a) ? ' checked' : '') + '><i></i></label></div>';
   }
+  if ('phaseOnly' in a || UI.phaseBack) h += '<div class="lrow"><span class="grow"><b>Nur im zeitweisen Pensum</b><small class="w">Sonst ruht sie und zählt nicht zum normalen Wochenziel</small></span><label class="switch"><input type="checkbox" data-acb="phaseOnly"' + (a.phaseOnly || (UI.ed.isNew && UI.phaseBack) ? ' checked' : '') + '><i></i></label></div>';
   h += '<div class="lrow"><span class="grow"><b>Aktiv</b><small>Pausierte Aktivitäten werden nicht eingeplant</small></span><label class="switch"><input type="checkbox" data-acb="active"' + (a.active !== false ? ' checked' : '') + '><i></i></label></div></div>';
   if (a.freq === 'daily') h += '<div class="form" style="margin-top:6px"><label class="field-label" for="acAnchor">Anker – wann und wo machst du es?</label><input type="text" id="acAnchor" placeholder="z. B. nach dem Zähneputzen am Abend" value="' + esc(a.anchor || '') + '"></div><p class="hint">Ein fester Anker („Wenn …, dann …“) macht eine Gewohnheit deutlich verlässlicher.</p>';
   const rts = all('rt');
@@ -561,6 +569,49 @@ function drawAct(first) {
   if (a.note) h += '<p class="note">' + esc(a.note) + '</p>';
   if (!UI.ed.isNew) h += '<button class="btn del full danger" data-act="act-del">' + ic('trash') + 'Aktivität löschen</button>';
   if (first) openSheet(h, 'tall'); else updateSheet(h);
+}
+/* ---------- Zeitweise anderes Pensum ---------- */
+const phaseGoalTxt = g => g.sessions + '× pro Woche à ' + round5(g.weekMin / g.sessions) + ' Min.';
+function phaseWhat(p) {
+  const ids = Object.keys(p.goals).filter(id => actById(id) && actById(id).active !== false);
+  return ids.length ? ids.map(id => actById(id).name + ' ' + phaseGoalTxt(p.goals[id])).join(', ') : 'Sportpause, nur tägliche Gewohnheiten';
+}
+function phaseSheet() {
+  const p = phaseAt(), W = acts(true).filter(a => a.freq === 'weekly' && a.active !== false);
+  const goals = p ? JSON.parse(JSON.stringify(p.goals)) : {};
+  if (!p && W[0]) goals[W[0].id] = { sessions: 1, weekMin: sessionMin(W[0]) };
+  const weeks = p && p.until ? Math.max(1, Math.round((dayDiff(weekOf(todayStr()), p.until) + 1) / 7)) : 4;
+  UI.phaseBack = null;
+  UI.ed = { kind: 'phase', goals, weeks, open: !!(p && !p.until), active: !!p };
+  drawPhase(true);
+}
+function drawPhase(first) {
+  const ed = UI.ed, W = acts(true).filter(a => a.freq === 'weekly' && a.active !== false);
+  let h = '<div class="ed-bar"><button data-act="close">Abbrechen</button><b>Anderes Pensum</b><button class="strong" data-act="ph-save">Fertig</button></div>';
+  h += '<p class="note">Für eine Zeit weniger oder etwas anderes machen, z. B. ein paar Wochen nur einmal pro Woche Sport. Deine normalen Ziele bleiben gespeichert und gelten danach automatisch wieder.</p>';
+  h += '<div class="field-label" style="margin-top:14px">Was machst du in dieser Zeit?</div><div class="list">';
+  W.forEach(a => {
+    const g = ed.goals[a.id];
+    h += '<button class="irow" data-act="ph-act" data-v="' + a.id + '">' + sw(a) + '<span class="grow"><b>' + esc(a.name) + '</b><small class="w">' + (g ? 'In dieser Zeit: ' + esc(phaseGoalTxt(g)) : 'Ruht in dieser Zeit · sonst ' + esc(goalTxt(a))) + '</small></span><span class="pick' + (g ? ' on' : '') + '">' + (g ? ic('check') : '') + '</span></button>';
+    if (g) {
+      const per = round5(g.weekMin / g.sessions);
+      h += '<div class="lrow sub"><span class="grow"><b>Einheiten pro Woche</b></span><span class="stepper"><button data-act="ph-step" data-k="sessions" data-v="' + a.id + '" data-d="-1">' + ic('minus') + '</button><span>' + g.sessions + '×</span><button data-act="ph-step" data-k="sessions" data-v="' + a.id + '" data-d="1">' + ic('plus') + '</button></span></div>' +
+        '<div class="lrow sub"><span class="grow"><b>Minuten je Einheit</b></span><span class="stepper"><button data-act="ph-step" data-k="per" data-v="' + a.id + '" data-d="-5">' + ic('minus') + '</button><span>' + per + '</span><button data-act="ph-step" data-k="per" data-v="' + a.id + '" data-d="5">' + ic('plus') + '</button></span></div>';
+    }
+  });
+  h += '<button class="lrow act" data-act="ph-add">' + ic('plus') + '<span class="grow">Andere Sportart hinzufügen</span></button></div>';
+  if (!Object.keys(ed.goals).some(id => W.some(a => a.id === id))) h += '<p class="hint">Nichts ausgewählt: Sportpause. Deine täglichen Gewohnheiten laufen weiter.</p>';
+  h += '<div class="field-label" style="margin-top:16px">Wie lange?</div><div class="seg big"><button class="' + (!ed.open ? 'on' : '') + '" data-act="ph-open" data-v="0">Für ein paar Wochen</button><button class="' + (ed.open ? 'on' : '') + '" data-act="ph-open" data-v="1">Bis ich es beende</button></div>';
+  if (!ed.open) h += '<div class="list"><div class="lrow"><span class="grow"><b>' + (ed.weeks === 1 ? 'Diese Woche' : ed.weeks + ' Wochen') + '</b><small>bis ' + fmtDay(addDays(weekOf(todayStr()), 7 * ed.weeks - 1)) + '</small></span><span class="stepper"><button data-act="ph-weeks" data-v="-1">' + ic('minus') + '</button><span>' + ed.weeks + '</span><button data-act="ph-weeks" data-v="1">' + ic('plus') + '</button></span></div></div>';
+  else h += '<p class="hint">Gilt, bis du hier „Normales Pensum“ wählst.</p>';
+  if (ed.active) h += '<button class="btn del full" data-act="ph-end">' + ic('sync') + 'Normales Pensum wieder aufnehmen</button>';
+  if (first) openSheet(h, 'tall'); else updateSheet(h);
+}
+/* Pläne dieser und nächster Woche an ein geändertes Pensum anpassen */
+function replanForGoals() {
+  const ws = weekOf(todayStr());
+  [ws, addDays(ws, 7)].forEach(w => { const plan = planOf(w); if (!plan) return; const p = suggestWeek(w, plan); p.confirmed = plan.confirmed; put(p); reconcile(w); });
+  runReconcile();
 }
 function addActSheet() {
   let h = closeBtn() + '<h2 class="stitle">Aktivität hinzufügen</h2><div class="list">';
@@ -721,11 +772,11 @@ document.addEventListener('click', e => {
       break;
     }
     case 'addslot': {
-      const L = acts().filter(a => a.freq === 'weekly');
+      const L = acts(false, wsv).filter(a => a.freq === 'weekly');
       openSheet(closeBtn() + '<h2 class="stitle">' + fmtDay(v) + '</h2><div class="list">' + L.map(a => '<button class="irow" data-act="addslot2" data-v="' + a.id + '" data-d="' + v + '" data-w="' + wsv + '">' + sw(a) + '<span class="grow"><b>' + esc(a.name) + '</b><small>' + sessionMin(a) + ' Min.</small></span>' + ic('plus') + '</button>').join('') + '</div>');
       break;
     }
-    case 'addslot2': { const plan = ensurePlan(wsv), a = actById(v); plan.slots.push({ id: uid('s'), act: v, date: el.dataset.d, min: sessionMin(a), fixed: true }); plan.slots.sort((x, y) => x.date < y.date ? -1 : 1); put(plan); save(); closeSheet(); render(true); break; }
+    case 'addslot2': { const plan = ensurePlan(wsv), a = actIn(v, wsv) || actById(v); plan.slots.push({ id: uid('s'), act: v, date: el.dataset.d, min: sessionMin(a), fixed: true }); plan.slots.sort((x, y) => x.date < y.date ? -1 : 1); put(plan); save(); closeSheet(); render(true); break; }
     case 'lv': {
       const plan = ensurePlan(wsv), cur = level(plan, v), order = ['gut', 'knapp', 'nie'];
       const nx = order[(order.indexOf(cur) + 1) % 3];
@@ -753,7 +804,7 @@ document.addEventListener('click', e => {
       save(); closeSheet(); render(true); toast('Eintrag entfernt', 'Rückgängig', () => { put(l); runReconcile(); save(); render(true); });
       break;
     }
-    case 'lg-act': { UI.ed.act = v; const a = actById(v); UI.ed.min = a.freq === 'daily' ? a.min : sessionMin(a); drawLog(); break; }
+    case 'lg-act': { UI.ed.act = v; const a = actIn(v, weekOf(UI.ed.date)) || actById(v); UI.ed.min = a.freq === 'daily' ? a.min : sessionMin(a); drawLog(); break; }
     case 'lg-date': UI.ed.date = v; drawLog(); break;
     case 'lg-min': UI.ed.min = +v; drawLog(); break;
     case 'lg-step': UI.ed.min = Math.max(5, UI.ed.min + +v); drawLog(); break;
@@ -770,8 +821,27 @@ document.addEventListener('click', e => {
     case 'newrt': rtSheet(null); break;
     case 'ex': exSheet(v); break;
     case 'equip': { const eq = Object.assign({}, S.meta.equip); eq[v] = !eq[v]; setMeta({ equip: eq }); save(); render(true); break; }
-    case 'editact': actSheet(v); break;
-    case 'addact': addActSheet(); break;
+    case 'editact': UI.phaseBack = null; actSheet(v); break;
+    case 'addact': UI.phaseBack = null; addActSheet(); break;
+    case 'phase': phaseSheet(); break;
+    case 'ph-act': { const g = UI.ed.goals; if (g[v]) delete g[v]; else { const a = actById(v); g[v] = { sessions: 1, weekMin: sessionMin(a) }; } drawPhase(); break; }
+    case 'ph-step': {
+      const g = UI.ed.goals[v], d = +el.dataset.d; let per = round5(g.weekMin / g.sessions);
+      if (el.dataset.k === 'sessions') g.sessions = Math.max(1, Math.min(7, g.sessions + d)); else per = Math.max(10, Math.min(240, per + d));
+      g.weekMin = g.sessions * per; drawPhase(); break;
+    }
+    case 'ph-weeks': UI.ed.weeks = Math.max(1, Math.min(52, UI.ed.weeks + +v)); drawPhase(); break;
+    case 'ph-open': UI.ed.open = v === '1'; drawPhase(); break;
+    case 'ph-add': UI.phaseBack = JSON.parse(JSON.stringify(UI.ed)); addActSheet(); break;
+    case 'ph-save': {
+      const ed = UI.ed, ids = new Set(acts(true).map(a => a.id)), goals = {};
+      Object.keys(ed.goals).forEach(id => { if (ids.has(id)) goals[id] = ed.goals[id]; });
+      const until = ed.open ? null : addDays(weekOf(todayStr()), 7 * ed.weeks - 1);
+      setMeta({ phase: { until, goals } }); replanForGoals(); save(); closeSheet(); render(true);
+      toast('Neues Pensum gilt ' + (until ? 'bis ' + fmtDay(until) : 'ab jetzt') + ' – Plan angepasst');
+      break;
+    }
+    case 'ph-end': setMeta({ phase: null }); replanForGoals(); save(); closeSheet(); render(true); toast('Normales Pensum gilt wieder – Plan angepasst'); break;
     case 'tpl': actSheet(null, ACT_TEMPLATES[+v]); break;
     case 'ac-icon': UI.ed.a.icon = v; drawAct(); break;
     case 'ac-color': UI.ed.a.color = v; drawAct(); break;
@@ -779,11 +849,20 @@ document.addEventListener('click', e => {
     case 'ac-step': { const a = UI.ed.a, k = el.dataset.k; const lim = { min: [1, 120], weekMin: [15, 900], sessions: [1, 7] }[k]; a[k] = Math.max(lim[0], Math.min(lim[1], (a[k] || 0) + +v)); drawAct(); break; }
     case 'ac-rt': { const a = UI.ed.a; a.routines = a.routines || []; const i = a.routines.indexOf(v); if (i >= 0) a.routines.splice(i, 1); else a.routines.push(v); drawAct(); break; }
     case 'act-save': {
-      const a = UI.ed.a; a.name = ($('#acName').value || '').trim() || 'Aktivität';
+      const a = UI.ed.a, isNew = UI.ed.isNew; a.name = ($('#acName').value || '').trim() || 'Aktivität';
+      if (UI.phaseBack && isNew && a.freq === 'weekly' && !('phaseOnly' in a)) a.phaseOnly = true;
       const an = $('#acAnchor'); if (an) a.anchor = an.value.trim();
       put(a); const ws = weekOf(todayStr()), plan = planOf(ws);
       if (plan) { const p = suggestWeek(ws, plan); p.confirmed = plan.confirmed; put(p); }
-      runReconcile(); save(); closeSheet(); render(true); toast('Gespeichert' + (plan ? ' – Plan dieser Woche angepasst' : ''));
+      runReconcile(); save(); closeSheet(); render(true);
+      if (UI.phaseBack && isNew) {
+        /* Aus „Anderes Pensum“ heraus angelegt: zurück dorthin, die neue Sportart gleich ausgewählt */
+        const back = UI.phaseBack; UI.phaseBack = null;
+        if (a.freq === 'weekly' && a.active !== false) back.goals[a.id] = { sessions: 1, weekMin: sessionMin(a) };
+        setTimeout(() => { UI.ed = back; drawPhase(true); }, 400);
+        break;
+      }
+      toast('Gespeichert' + (plan ? ' – Plan dieser Woche angepasst' : ''));
       break;
     }
     case 'act-del': if (confirm('„' + UI.ed.a.name + '“ löschen? Bisherige Einträge bleiben im Verlauf.')) { del(UI.ed.a.id); runReconcile(); save(); closeSheet(); render(true); } break;
